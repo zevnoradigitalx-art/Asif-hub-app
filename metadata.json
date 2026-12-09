@@ -1,0 +1,6 @@
+{
+  "name": "Asif AppHub",
+  "description": "Discover. Download. Enjoy. Official multi-app Android APK platform for publishing, showcasing, and downloading verified Android applications.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
