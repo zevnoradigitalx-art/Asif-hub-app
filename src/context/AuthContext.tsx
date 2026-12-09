@@ -10,13 +10,17 @@ import {
 import {
   addFavoriteApp,
   bootstrapFirstAdmin,
+  exchangeFirebaseSession,
   fetchCurrentUser,
   fetchUserFavorites,
   loginAdmin,
-  loginUser,
-  registerUser,
   removeFavoriteApp,
 } from '../services/apiClient';
+import {
+  firebaseLoginUser,
+  firebaseRegisterUser,
+  firebaseSignOut,
+} from '../services/firebaseAuth';
 import { AuthUser } from '../types/app';
 
 interface AuthContextValue {
@@ -71,7 +75,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [token, loadFavorites]);
 
   const signIn = useCallback(async (email: string, password: string) => {
-    const res = await loginUser({ email, password });
+    const fb = await firebaseLoginUser(email.trim(), password);
+    const res = await exchangeFirebaseSession({
+      idToken: fb.idToken,
+      name: fb.displayName,
+    });
     setToken(res.token);
     setUser(res.user);
     return res.user;
@@ -84,7 +92,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       password: string;
       confirmPassword: string;
     }) => {
-      const res = await registerUser(payload);
+      if (payload.password !== payload.confirmPassword) {
+        throw new Error('Passwords do not match.');
+      }
+      const fb = await firebaseRegisterUser(
+        payload.name.trim(),
+        payload.email.trim(),
+        payload.password,
+      );
+      const res = await exchangeFirebaseSession({
+        idToken: fb.idToken,
+        name: payload.name.trim(),
+      });
       setToken(res.token);
       setUser(res.user);
       return res.user;
@@ -118,6 +137,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setToken(null);
     setUser(null);
     setFavoriteIds(new Set());
+    void firebaseSignOut();
   }, []);
 
   const refreshUser = useCallback(async () => {

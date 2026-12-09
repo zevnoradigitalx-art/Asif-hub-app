@@ -157,6 +157,16 @@ export async function loginUser(payload: {
   });
 }
 
+export async function exchangeFirebaseSession(payload: {
+  idToken: string;
+  name?: string;
+}): Promise<{ token: string; user: AuthUser }> {
+  return apiRequest('/api/auth/firebase-session', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function requestPasswordReset(email: string): Promise<{ message: string }> {
   return apiRequest('/api/auth/forgot-password', {
     method: 'POST',

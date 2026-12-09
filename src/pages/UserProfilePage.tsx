@@ -2,6 +2,10 @@ import { useState } from 'react';
 import { Loader2, Save } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { updateUserProfile } from '../services/apiClient';
+import {
+  firebaseUpdateAccountCredentials,
+  hasActiveFirebaseSession,
+} from '../services/firebaseAuth';
 import { SeoHead } from '../components/SeoHead';
 import { UserPanelNav } from './UserDashboardPage';
 
@@ -31,11 +35,23 @@ export function UserProfilePage() {
 
     setSaving(true);
     try {
-      const updated = await updateUserProfile(token, {
-        name: name.trim(),
-        currentPassword: newPassword ? currentPassword : undefined,
-        newPassword: newPassword || undefined,
-      });
+      let updated;
+      if (hasActiveFirebaseSession()) {
+        await firebaseUpdateAccountCredentials({
+          name: name.trim(),
+          currentPassword: newPassword ? currentPassword : undefined,
+          newPassword: newPassword || undefined,
+        });
+        updated = await updateUserProfile(token, {
+          name: name.trim(),
+        });
+      } else {
+        updated = await updateUserProfile(token, {
+          name: name.trim(),
+          currentPassword: newPassword ? currentPassword : undefined,
+          newPassword: newPassword || undefined,
+        });
+      }
       setUserDirectly(updated);
       setCurrentPassword('');
       setNewPassword('');

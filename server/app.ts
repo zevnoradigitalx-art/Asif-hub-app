@@ -18,6 +18,7 @@ import {
   verifyAuthToken,
   verifyPassword,
 } from './security.ts';
+import { verifyFirebaseIdToken } from './firebaseToken.ts';
 
 interface AuthenticatedUser {
   id: string;
@@ -822,6 +823,132 @@ export function createApiApp() {
     }
   });
 
+  app.post('/api/auth/firebase-session', authRateLimiter, async (req, res) => {
+    try {
+      const idToken = String(req.body?.idToken ?? '').trim();
+      const requestedName = String(req.body?.name ?? '').trim();
+
+      if (!idToken) {
+        return res.status(400).json({ error: 'Firebase ID token is required.' });
+      }
+
+      const expectedProjectId = (
+        process.env.FIREBASE_PROJECT_ID ||
+        process.env.VITE_FIREBASE_PROJECT_ID ||
+        ''
+      ).trim();
+      if (!expectedProjectId) {
+        return res.status(500).json({
+          error:
+            'Server Firebase verification is not configured. Set VITE_FIREBASE_PROJECT_ID or FIREBASE_PROJECT_ID in environment variables.',
+        });
+      }
+
+      let verified;
+      try {
+        verified = await verifyFirebaseIdToken(idToken, expectedProjectId);
+      } catch (verifyErr) {
+        return res.status(401).json({
+          error:
+            verifyErr instanceof Error
+              ? verifyErr.message
+              : 'Invalid or expired Firebase ID token.',
+        });
+      }
+
+      const email = verified.email;
+      const configuredAdminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+      if (configuredAdminEmail && email === configuredAdminEmail) {
+        return res.status(403).json({
+          error: 'Administrator must sign in through the Admin Login page.',
+        });
+      }
+
+      const db = await ensureDbReady();
+      const existing = await db.get<DbRow>(
+        `SELECT id, name, email, role, status, created_at FROM users WHERE LOWER(email) = ?`,
+        [email],
+      );
+
+      if (existing) {
+        if (existing.role === 'admin') {
+          return res.status(403).json({
+            error: 'Administrator accounts must sign in through the Admin Login page.',
+          });
+        }
+        if (existing.status === 'suspended') {
+          return res.status(403).json({
+            error: 'This account has been suspended by an administrator.',
+          });
+        }
+
+        const resolvedName =
+          String(existing.name || '').trim() ||
+          requestedName ||
+          verified.name ||
+          email.split('@')[0];
+
+        if (!String(existing.name || '').trim() && resolvedName) {
+          await db.execute(
+            `UPDATE users SET name = ?, updated_at = ? WHERE id = ?`,
+            [resolvedName, new Date().toISOString(), String(existing.id)],
+          );
+        }
+
+        const token = signAuthToken({
+          uid: String(existing.id),
+          email: String(existing.email),
+          role: 'user',
+        });
+
+        return res.json({
+          token,
+          user: {
+            id: String(existing.id),
+            name: resolvedName,
+            email: String(existing.email),
+            role: 'user',
+            status: String(existing.status),
+            createdAt: String(existing.created_at),
+          },
+        });
+      }
+
+      const id = crypto.randomUUID();
+      const now = new Date().toISOString();
+      const displayName = (
+        requestedName ||
+        verified.name ||
+        email.split('@')[0]
+      ).slice(0, 80);
+      const safeName = displayName.length >= 2 ? displayName : 'AppHub User';
+      const firebaseManagedHash = `!firebase:${crypto.randomBytes(24).toString('hex')}`;
+
+      // Role is ALWAYS forced to 'user' on Firebase user session creation
+      await db.execute(
+        `INSERT INTO users (id, name, email, password_hash, role, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'user', 'active', ?, ?)`,
+        [id, safeName, email, firebaseManagedHash, now, now],
+      );
+
+      const token = signAuthToken({ uid: id, email, role: 'user' });
+      return res.status(201).json({
+        token,
+        user: {
+          id,
+          name: safeName,
+          email,
+          role: 'user',
+          status: 'active',
+          createdAt: now,
+        },
+      });
+    } catch (error) {
+      console.error('POST /api/auth/firebase-session failed:', error);
+      return res.status(500).json({ error: 'Failed to create user session.' });
+    }
+  });
+
   app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res) => {
     return res.json({ user: req.authUser });
   });
@@ -943,7 +1070,15 @@ export function createApiApp() {
           `SELECT password_hash FROM users WHERE id = ?`,
           [user.id],
         );
-        if (!row || !verifyPassword(currentPassword, String(row.password_hash))) {
+        if (!row) {
+          return res.status(404).json({ error: 'User account not found.' });
+        }
+        if (String(row.password_hash).startsWith('!firebase:')) {
+          return res.status(400).json({
+            error: 'Password updates for Firebase accounts must be performed through Firebase Authentication.',
+          });
+        }
+        if (!verifyPassword(currentPassword, String(row.password_hash))) {
           return res
             .status(400)
             .json({ error: 'Current password is incorrect.' });

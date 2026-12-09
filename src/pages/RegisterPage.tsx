@@ -71,7 +71,7 @@ export function RegisterPage() {
           {error && (
             <div
               role="alert"
-              className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-xs sm:text-sm text-red-800"
+              className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-xs sm:text-sm text-red-800 break-words"
             >
               {error}
             </div>

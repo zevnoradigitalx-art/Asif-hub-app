@@ -2,10 +2,8 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { KeyRound, Loader2, LogIn } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import {
-  confirmPasswordReset,
-  requestPasswordReset,
-} from '../services/apiClient';
+import { confirmPasswordReset } from '../services/apiClient';
+import { firebaseSendPasswordReset } from '../services/firebaseAuth';
 import { SeoHead } from '../components/SeoHead';
 
 export function LoginPage() {
@@ -54,8 +52,10 @@ export function LoginPage() {
     setNotice('');
     setSubmitting(true);
     try {
-      const res = await requestPasswordReset(resetEmail.trim());
-      setNotice(res.message);
+      await firebaseSendPasswordReset(resetEmail.trim());
+      setNotice(
+        'Password reset email sent via Firebase Authentication. Please check your inbox (and spam folder) for the reset link.',
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Request failed.');
     } finally {
@@ -121,7 +121,7 @@ export function LoginPage() {
           {error && (
             <div
               role="alert"
-              className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-xs sm:text-sm text-red-800 space-y-2"
+              className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-xs sm:text-sm text-red-800 space-y-2 break-words"
             >
               <p>{error}</p>
               {error.toLowerCase().includes('admin') && (
